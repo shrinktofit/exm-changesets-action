@@ -1,8 +1,10 @@
+import { fileURLToPath } from "node:url";
 import { createFixture } from "fs-fixture";
 import { afterEach, expect, test, vi } from "vitest";
 import {
   BumpLevels,
   getChangelogEntry,
+  getExecOutputChangesetsCli,
   sortTheThings,
   throwOnRemovedCommitModeInput,
   validateChangesetsCliVersion,
@@ -125,25 +127,28 @@ test.each([
   },
 );
 
-test("throws when the project declares Changesets CLI v2", async () => {
+test("throws when the project declares an unsupported EXM CLI version", async () => {
   await using fixture = await createFixture({
     "package.json": JSON.stringify({
       name: "project",
-      devDependencies: { "@changesets/cli": "^2.29.7" },
+      devDependencies: { "@bsgames/exm-changesets": "^1.0.0" },
     }),
     "package-lock.json": "",
   });
 
   await expect(validateChangesetsCliVersion(fixture.path)).rejects.toThrow(
-    "This version of the Changesets action is designed to work with Changesets CLI v3. Changesets CLI v2 is not supported; use Changesets action v1 instead, which is compatible with CLI v2.",
+    "This version of Changesets@EXM requires @bsgames/exm-changesets v0.",
   );
 });
 
-test("accepts a Changesets CLI v3 contract without an installed CLI", async () => {
+test("accepts a supported EXM CLI declaration without an installed CLI", async () => {
   await using fixture = await createFixture({
     "package.json": JSON.stringify({
       name: "project",
-      devDependencies: { "@changesets/cli": "^3.0.0" },
+      devDependencies: {
+        "@bsgames/exm-changesets": "^0.0.1",
+        "@changesets/cli": "^2.29.7",
+      },
     }),
     "package-lock.json": "",
   });
@@ -153,20 +158,46 @@ test("accepts a Changesets CLI v3 contract without an installed CLI", async () =
   ).resolves.toBeUndefined();
 });
 
-test("throws when the project has Changesets CLI v2 installed", async () => {
+test("throws when the installed EXM CLI has an unsupported major version", async () => {
   await using fixture = await createFixture({
     "package.json": JSON.stringify({
       name: "project",
-      devDependencies: { "@changesets/cli": "^3.0.0" },
+      devDependencies: { "@bsgames/exm-changesets": "^0.0.1" },
     }),
     "package-lock.json": "",
-    "node_modules/@changesets/cli/package.json": JSON.stringify({
-      name: "@changesets/cli",
-      version: "2.29.7",
+    "node_modules/@bsgames/exm-changesets/package.json": JSON.stringify({
+      name: "@bsgames/exm-changesets",
+      version: "1.0.0",
     }),
   });
 
   await expect(validateChangesetsCliVersion(fixture.path)).rejects.toThrow(
-    "This version of the Changesets action is designed to work with Changesets CLI v3. Changesets CLI v2 is not supported; use Changesets action v1 instead, which is compatible with CLI v2.",
+    "This version of Changesets@EXM requires @bsgames/exm-changesets v0.",
   );
+});
+
+test("runs version commands when only the EXM wrapper is installed directly", async () => {
+  /// @case A consumer installs only the published EXM CLI, whose original Changesets CLI is a transitive dependency.
+  /// @expect The Action invokes the wrapper and receives the real upstream CLI version without resolving a direct consumer CLI.
+  const wrapper = fileURLToPath(
+    new URL("..", import.meta.resolve("@bsgames/exm-changesets/cli")),
+  );
+  await using fixture = await createFixture({
+    "package.json": JSON.stringify({ name: "wrapper-consumer", private: true }),
+    "package-lock.json": "",
+    "node_modules/@bsgames/exm-changesets": (api) =>
+      api.symlink(wrapper, "junction"),
+  });
+
+  await expect(
+    validateChangesetsCliVersion(fixture.path),
+  ).resolves.toBeUndefined();
+
+  await expect(
+    getExecOutputChangesetsCli(["--version"], { cwd: fixture.path }),
+  ).resolves.toMatchObject({
+    exitCode: 0,
+    stdout: expect.stringMatching(/^3\.\d+\.\d+\n$/),
+    stderr: "",
+  });
 });

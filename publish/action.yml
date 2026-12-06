@@ -1,5 +1,5 @@
-name: Changesets - Publish
-description: Publish packages to npm
+name: Changesets@EXM - Publish
+description: Publish extensions to EXM
 runs:
   using: node24
   main: ../dist/publish.js

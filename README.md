@@ -1,4 +1,39 @@
-# Changesets GitHub Action
+# Changesets@EXM
+
+This fork keeps the upstream Action inputs, outputs and version/release flow.
+All CLI calls use `@bsgames/exm-changesets`. It handles `publish-plan`, `pack` and
+`publish` through EXM, forwarding every other command to Changesets CLI 3.
+
+Consumers only need `@bsgames/exm-changesets`; the original CLI is its runtime
+dependency. The `changeset` and `changesets` aliases retain existing scripts, and
+configuration remains in `.changeset`. Install the published wrapper with
+`pnpm add -D @bsgames/exm-changesets@^0.0.2`.
+A release script can use `node --run build && exm-changesets publish`, with the
+normal `publish-script: node --run release` Action input. Without that input,
+the root Action does not publish. No Action-specific build hook is introduced.
+
+Extension manifests retain `vortex.extensionId` and `exm.registry`; EXM reads
+registry credentials from the existing npm configuration. Private extensions
+need the standard `privatePackages.version: true` Changesets setting.
+The adapter implements the original plan/pack layout and `CHANGESETS_OUTPUT`
+events so tag pushing, releases and publication outputs stay upstream behavior.
+EXM deployment requires pnpm 12. npm OTP, dist-tag overrides and provenance are
+not EXM features. The documentation below is retained from upstream; npm-specific
+publishing/trusted-publishing instructions do not apply to EXM.
+
+On Gitea/Forgejo, set `push-with-git-cli: true` for the root and version Actions.
+For the root Action, also set `create-github-releases: false`; its default tag
+pushing works through the Git CLI. The standalone publish Action has no Git CLI
+push option: set `push-git-tags: false` and `create-github-releases: false` there,
+and push local tags separately with `git push origin --tags` when wanted.
+`pr-draft` is unsupported there: mark a PR as WIP using the server's title prefix
+instead. Updates preserve an existing draft title.
+
+GitHub is the source of truth: https://github.com/shrinktofit/exm-changesets-action.
+The read-only Gitea mirror is
+http://git.bluesquall.local/shrinktofit/exm-changesets-action. Pin a reviewed full
+commit SHA when consuming either repository. This fork commits built `dist` so
+merged commits run directly; include regenerated bundles with `git add -f dist`.
 
 > [!IMPORTANT]
 > This is the development branch for `changesets/action` v2 compatible with Changesets v3. For the v1 code compatible with Changesets v2, check out the [`maintenance/v1`](https://github.com/changesets/action/tree/maintenance/v1) branch.

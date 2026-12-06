@@ -16,6 +16,7 @@ permissions: {} # each job should define its own permission explicitly
 
 jobs:
   select-mode:
+    if: github.repository == 'changesets/action'
     name: Select mode
     runs-on: ubuntu-latest
     timeout-minutes: 20
