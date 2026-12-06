@@ -21,11 +21,13 @@ EXM deployment requires pnpm 12. npm OTP, dist-tag overrides and provenance are
 not EXM features. The documentation below is retained from upstream; npm-specific
 publishing/trusted-publishing instructions do not apply to EXM.
 
-On Gitea/Forgejo, set `push-with-git-cli: true`, `push-git-tags: false` and
-`create-github-releases: false`; the GitHub GraphQL/Git Data transports are not
-available. Push the CLI's local tags separately with `git push origin --tags`
-when tags are wanted. `pr-draft` is unsupported there: mark a PR as WIP using
-the server's title prefix instead. Updates preserve an existing draft title.
+On Gitea/Forgejo, set `push-with-git-cli: true` for the root and version Actions.
+For the root Action, also set `create-github-releases: false`; its default tag
+pushing works through the Git CLI. The standalone publish Action has no Git CLI
+push option: set `push-git-tags: false` and `create-github-releases: false` there,
+and push local tags separately with `git push origin --tags` when wanted.
+`pr-draft` is unsupported there: mark a PR as WIP using the server's title prefix
+instead. Updates preserve an existing draft title.
 
 GitHub is the source of truth: https://github.com/shrinktofit/exm-changesets-action.
 The read-only Gitea mirror is
