@@ -356,6 +356,12 @@ export async function runVersion({
   prDraft,
 }: VersionOptions): Promise<RunVersionResult> {
   const { octokit } = github;
+  const isGitea = !!(process.env.GITEA_ACTIONS || process.env.FORGEJO_ACTIONS);
+  if (isGitea && prDraft !== undefined) {
+    throw new Error(
+      "Gitea/Forgejo do not support pr-draft. Use a WIP title on the pull request instead.",
+    );
+  }
   let versionBranch = `changeset-release/${branch}`;
 
   let { preState } = await readChangesetState(cwd);
@@ -395,7 +401,6 @@ export async function runVersion({
     !!preState ? ` (${preState.tag})` : ""
   }`;
 
-  const isGitea = !!(process.env.GITEA_ACTIONS || process.env.FORGEJO_ACTIONS);
   const existingPullRequests = isGitea
     ? (
         await octokit.paginate(octokit.rest.pulls.list, {
@@ -460,7 +465,7 @@ export async function runVersion({
       await octokit.rest.pulls.update({
         ...context.repo,
         pull_number: pullRequest.number,
-        title: finalPrTitle,
+        title: pullRequest.draft ? pullRequest.title : finalPrTitle,
         body: prBody,
         state: "open",
       });

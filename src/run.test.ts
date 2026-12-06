@@ -510,9 +510,14 @@ fluminis divesque vulnere aquis parce lapsis rabie si visa fulmineis.
 });
 
 describe("Gitea and Forgejo version pull requests", () => {
-  it.each(["GITEA_ACTIONS", "FORGEJO_ACTIONS"])(
-    "updates the matching version PR through REST when %s is set",
-    async (platform) => {
+  it.each([
+    ["GITEA_ACTIONS", false],
+    ["GITEA_ACTIONS", true],
+    ["FORGEJO_ACTIONS", false],
+    ["FORGEJO_ACTIONS", true],
+  ] as const)(
+    "updates the matching version PR through REST when %s is set (draft: %s)",
+    async (platform, draft) => {
       /// @case A second release finds unrelated open PRs and an existing version PR on Gitea or Forgejo.
       /// @expect The matching head/base PR is updated through REST; no duplicate PR or GraphQL request is created.
       vi.stubEnv(platform, "true");
@@ -541,6 +546,8 @@ describe("Gitea and Forgejo version pull requests", () => {
         {
           number: 123,
           node_id: "PR_version",
+          title: draft ? "WIP: Version Packages" : "Version Packages",
+          draft,
           head: {
             ref: "changeset-release/some-branch",
             repo: { full_name: "changesets/action" },
@@ -581,12 +588,38 @@ describe("Gitea and Forgejo version pull requests", () => {
         owner: "changesets",
         repo: "action",
         pull_number: 123,
-        title: "Version Packages",
+        title: draft ? "WIP: Version Packages" : "Version Packages",
         body: expect.stringContaining("published to EXM automatically"),
         state: "open",
       });
       expect(mockedGithubMethods.pulls.create).not.toHaveBeenCalled();
       expect(mockedGraphql).not.toHaveBeenCalled();
+    },
+  );
+
+  it.each(["always", "create"] as const)(
+    "rejects unsupported Gitea pr-draft %s before changing the branch",
+    async (prDraft) => {
+      /// @case A Gitea workflow requests the GitHub-specific draft option.
+      /// @expect The action fails explicitly before versioning or sending API requests.
+      vi.stubEnv("GITEA_ACTIONS", "true");
+      await using fixture = await createSimpleProjectFixture();
+      const cwd = fixture.path;
+      const before = await exec("git", ["rev-parse", "HEAD"], {
+        nodeOptions: { cwd },
+      });
+
+      await expect(
+        runVersion({ github: createGithub(cwd), cwd, prDraft }),
+      ).rejects.toThrow("Gitea/Forgejo do not support pr-draft");
+
+      const after = await exec("git", ["rev-parse", "HEAD"], {
+        nodeOptions: { cwd },
+      });
+      expect(after.stdout).toBe(before.stdout);
+      expect(mockedPaginate).not.toHaveBeenCalled();
+      expect(mockedGithubMethods.pulls.create).not.toHaveBeenCalled();
+      expect(mockedGithubMethods.pulls.update).not.toHaveBeenCalled();
     },
   );
 });
