@@ -183,32 +183,31 @@ export function throwOnRenamedInputs(renames: Record<string, string>) {
 }
 
 const changesetsCliCompatibilityError =
-  "This version of the Changesets action is designed to work with Changesets CLI v3. " +
-  "Changesets CLI v2 is not supported; use Changesets action v1 instead, which is compatible with CLI v2.";
+  "This version of Changesets@EXM requires @bsgames/exm-changesets v0.";
 
 export async function validateChangesetsCliVersion(cwd: string) {
   const { rootPackage } = await getPackages(cwd);
   const packageJson = rootPackage?.packageJson;
   const declaredVersion =
-    packageJson?.devDependencies?.["@changesets/cli"] ??
-    packageJson?.dependencies?.["@changesets/cli"];
+    packageJson?.devDependencies?.["@bsgames/exm-changesets"] ??
+    packageJson?.dependencies?.["@bsgames/exm-changesets"];
 
   if (typeof declaredVersion === "string") {
     const range = declaredVersion.startsWith("workspace:")
       ? declaredVersion.slice("workspace:".length)
       : declaredVersion;
 
-    let isV2 = false;
+    let isUnsupported = false;
 
     try {
-      isV2 = subset(range, ">=2.0.0-0 <3.0.0-0", {
+      isUnsupported = subset(range, ">=1.0.0-0", {
         includePrerelease: true,
       });
     } catch {
       // it could be a non-semver protocol
     }
 
-    if (isV2) {
+    if (isUnsupported) {
       throw new Error(changesetsCliCompatibilityError);
     }
   }
@@ -217,7 +216,7 @@ export async function validateChangesetsCliVersion(cwd: string) {
 
   try {
     cliPackageJson = require(
-      require.resolve("@changesets/cli/package.json", { paths: [cwd] }),
+      require.resolve("@bsgames/exm-changesets/package.json", { paths: [cwd] }),
     );
   } catch {
     return;
@@ -225,14 +224,14 @@ export async function validateChangesetsCliVersion(cwd: string) {
 
   if (
     typeof cliPackageJson.version === "string" &&
-    major(cliPackageJson.version) === 2
+    major(cliPackageJson.version) !== 0
   ) {
     throw new Error(changesetsCliCompatibilityError);
   }
 }
 
 function resolveChangesetsCli(cwd: string) {
-  return require.resolve("@changesets/cli/bin.js", {
+  return require.resolve("@bsgames/exm-changesets/cli", {
     paths: [cwd],
   });
 }

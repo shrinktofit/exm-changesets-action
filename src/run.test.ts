@@ -21,6 +21,7 @@ vi.mock("@actions/github", () => ({
   getOctokit: () => ({
     rest: mockedGithubMethods,
     graphql: mockedGraphql,
+    paginate: mockedPaginate,
   }),
 }));
 vi.mock("@actions/core", async (importOriginal) => ({
@@ -35,18 +36,20 @@ let mockedGithubMethods = {
   pulls: {
     create: vi.fn(),
     list: vi.fn(),
+    update: vi.fn(),
   },
   repos: {
     createRelease: vi.fn(),
   },
 };
 let mockedGraphql = vi.fn();
+let mockedPaginate = vi.fn();
 
 const nodeModulesDir = path.join(import.meta.dirname, "..", "node_modules");
 
 function createSimpleProjectFixture() {
   return gitdir({
-    node_modules: (api) => api.symlink(nodeModulesDir),
+    node_modules: (api) => api.symlink(nodeModulesDir, "junction"),
     ".changeset/config.json": JSON.stringify({}),
     "packages/pkg-a/package.json": JSON.stringify({
       name: "changesets-dev-simple-project-pkg-a",
@@ -71,7 +74,7 @@ function createSimpleProjectFixture() {
 
 function createIgnoredPackageFixture() {
   return gitdir({
-    node_modules: (api) => api.symlink(nodeModulesDir),
+    node_modules: (api) => api.symlink(nodeModulesDir, "junction"),
     ".changeset/config.json": JSON.stringify({
       ignore: ["changesets-dev-ignored-package-pkg-a"],
     }),
@@ -125,6 +128,8 @@ beforeEach(() => {
 
 afterEach(() => {
   vi.unstubAllEnvs();
+  mockedGithubMethods.pulls.list.mockReset();
+  mockedPaginate.mockReset();
 });
 
 describe("publish", () => {
@@ -152,11 +157,12 @@ describe("publish", () => {
 
   it("throws when the built-in publish command does not create the output file", async () => {
     await using fixture = await gitdir({
-      "node_modules/@changesets/cli/package.json": JSON.stringify({
-        name: "@changesets/cli",
+      "node_modules/@bsgames/exm-changesets/package.json": JSON.stringify({
+        name: "@bsgames/exm-changesets",
         type: "module",
+        exports: { "./cli": "./bin.js" },
       }),
-      "node_modules/@changesets/cli/bin.js": "",
+      "node_modules/@bsgames/exm-changesets/bin.js": "",
       "package.json": JSON.stringify({
         name: "simple-project",
         version: "1.0.0",
@@ -501,4 +507,86 @@ fluminis divesque vulnere aquis parce lapsis rabie si visa fulmineis.
 
     expect(mockedGraphql.mock.calls[0]).toMatchSnapshot();
   });
+});
+
+describe("Gitea and Forgejo version pull requests", () => {
+  it.each(["GITEA_ACTIONS", "FORGEJO_ACTIONS"])(
+    "updates the matching version PR through REST when %s is set",
+    async (platform) => {
+      /// @case A second release finds unrelated open PRs and an existing version PR on Gitea or Forgejo.
+      /// @expect The matching head/base PR is updated through REST; no duplicate PR or GraphQL request is created.
+      vi.stubEnv(platform, "true");
+      await using fixture = await createSimpleProjectFixture();
+      const cwd = fixture.path;
+      await updateGithubContext(cwd);
+      const requests = [
+        {
+          number: 99,
+          node_id: "PR_fork",
+          head: {
+            ref: "changeset-release/some-branch",
+            repo: { full_name: "another-owner/fork" },
+          },
+          base: { ref: "some-branch" },
+        },
+        {
+          number: 98,
+          node_id: "PR_other_base",
+          head: {
+            ref: "changeset-release/some-branch",
+            repo: { full_name: "changesets/action" },
+          },
+          base: { ref: "another-branch" },
+        },
+        {
+          number: 123,
+          node_id: "PR_version",
+          head: {
+            ref: "changeset-release/some-branch",
+            repo: { full_name: "changesets/action" },
+          },
+          base: { ref: "some-branch" },
+        },
+      ];
+      mockedGithubMethods.pulls.list.mockResolvedValueOnce({ data: requests });
+      mockedPaginate.mockResolvedValueOnce(requests);
+      await writeChangesets(
+        [
+          {
+            releases: [
+              { name: "changesets-dev-simple-project-pkg-a", type: "patch" },
+            ],
+            summary: "EXM release",
+          },
+        ],
+        cwd,
+      );
+
+      const result = await runVersion({
+        github: createGithub(cwd),
+        cwd,
+        hasPublishScript: true,
+      });
+
+      expect(result).toEqual({ pullRequestNumber: 123 });
+      expect(mockedPaginate).toHaveBeenCalledWith(
+        mockedGithubMethods.pulls.list,
+        {
+          owner: "changesets",
+          repo: "action",
+          state: "open",
+        },
+      );
+      expect(mockedGithubMethods.pulls.update).toHaveBeenCalledWith({
+        owner: "changesets",
+        repo: "action",
+        pull_number: 123,
+        title: "Version Packages",
+        body: expect.stringContaining("published to EXM automatically"),
+        state: "open",
+      });
+      expect(mockedGithubMethods.pulls.create).not.toHaveBeenCalled();
+      expect(mockedGraphql).not.toHaveBeenCalled();
+    },
+  );
 });

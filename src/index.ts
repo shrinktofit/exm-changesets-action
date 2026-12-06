@@ -32,7 +32,12 @@ async function main() {
   throwOnRemovedCommitModeInput();
 
   const githubToken = getRequiredInput("github-token");
-  if (process.env.GITHUB_TOKEN && process.env.GITHUB_TOKEN !== githubToken) {
+  if (
+    !process.env.GITEA_ACTIONS &&
+    !process.env.FORGEJO_ACTIONS &&
+    process.env.GITHUB_TOKEN &&
+    process.env.GITHUB_TOKEN !== githubToken
+  ) {
     throw new Error(
       'The GITHUB_TOKEN environment variable is set and does not match the "github-token" input. ' +
         'Please pass the custom GitHub token to the "github-token" input and ' +
@@ -73,7 +78,7 @@ async function main() {
       return;
     case !hasChangesets && hasPublishScript: {
       core.info(
-        "No changesets found. Attempting to publish any unpublished packages to npm",
+        "No changesets found. Attempting to publish any unpublished extensions to EXM",
       );
 
       const createGithubReleases = core.getBooleanInput(

@@ -279,10 +279,10 @@ export async function getVersionPrBody({
   prBodyMaxCharacters,
   branch,
 }: GetMessageOptions) {
-  let messageHeader = `This PR was opened by the [Changesets release](https://github.com/changesets/action) GitHub action. When you're ready to do a release, you can merge this and ${
+  let messageHeader = `This PR was opened by the [Changesets@EXM](https://github.com/shrinktofit/exm-changesets-action) GitHub action. When you're ready to do a release, you can merge this and ${
     hasPublishScript
-      ? `the packages will be published to npm automatically`
-      : `publish to npm yourself or [setup this action to publish automatically](https://github.com/changesets/action#with-publishing)`
+      ? `the packages will be published to EXM automatically`
+      : `publish to EXM yourself or [setup this action to publish automatically](https://github.com/shrinktofit/exm-changesets-action#with-publishing)`
   }. If you're not ready to do a release yet, that's fine, whenever you add more changesets to ${branch}, this PR will be updated.
 `;
   let messagePrestate = !!preState
@@ -395,18 +395,30 @@ export async function runVersion({
     !!preState ? ` (${preState.tag})` : ""
   }`;
 
-  const existingPullRequests = await octokit.rest.pulls.list({
-    ...context.repo,
-    state: "open",
-    head: `${context.repo.owner}:${versionBranch}`,
-    base: branch,
-  });
+  const isGitea = !!(process.env.GITEA_ACTIONS || process.env.FORGEJO_ACTIONS);
+  const existingPullRequests = isGitea
+    ? (
+        await octokit.paginate(octokit.rest.pulls.list, {
+          ...context.repo,
+          state: "open",
+        })
+      ).filter(
+        (pr) =>
+          pr.head.ref === versionBranch &&
+          pr.base.ref === branch &&
+          pr.head.repo?.full_name ===
+            `${context.repo.owner}/${context.repo.repo}`,
+      )
+    : (
+        await octokit.rest.pulls.list({
+          ...context.repo,
+          state: "open",
+          head: `${context.repo.owner}:${versionBranch}`,
+          base: branch,
+        })
+      ).data;
   core.debug(
-    `Existing pull requests: ${JSON.stringify(
-      existingPullRequests.data,
-      null,
-      2,
-    )}`,
+    `Existing pull requests: ${JSON.stringify(existingPullRequests, null, 2)}`,
   );
 
   await github.pushChanges({
@@ -426,7 +438,7 @@ export async function runVersion({
     prBodyMaxCharacters,
   });
 
-  if (existingPullRequests.data.length === 0) {
+  if (existingPullRequests.length === 0) {
     core.info("Creating pull request");
     const { data: newPullRequest } = await octokit.rest.pulls.create({
       base: branch,
@@ -441,9 +453,19 @@ export async function runVersion({
       pullRequestNumber: newPullRequest.number,
     };
   } else {
-    const [pullRequest] = existingPullRequests.data;
+    const [pullRequest] = existingPullRequests;
 
     core.info(`Updating found pull request #${pullRequest.number}`);
+    if (isGitea) {
+      await octokit.rest.pulls.update({
+        ...context.repo,
+        pull_number: pullRequest.number,
+        title: finalPrTitle,
+        body: prBody,
+        state: "open",
+      });
+      return { pullRequestNumber: pullRequest.number };
+    }
     const convertPullRequestToDraftMutation =
       prDraft === "always"
         ? `
